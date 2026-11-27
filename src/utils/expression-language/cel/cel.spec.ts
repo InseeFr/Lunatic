@@ -58,7 +58,7 @@ describe('getExpressionVariables', () => {
 });
 
 describe('evaluateCEL', () => {
-	// Tests pour les expressions arithmétiques simples
+	// Tests for simple arithmetic expressions
 	it('should evaluate basic arithmetic expressions', () => {
 		console.log(evaluateCEL<number>('1 + 2', {}));
 		expect(evaluateCEL<number>('1 + 2', {})).toBe(3);
@@ -68,7 +68,7 @@ describe('evaluateCEL', () => {
 		expect(evaluateCEL<number>('10 % 3', {})).toBe(1);
 	});
 
-	// Tests pour les expressions logiques
+	// Tests for logical expressions
 	it('should evaluate logical expressions', () => {
 		expect(evaluateCEL<boolean>('true && false', {})).toBe(false);
 		expect(evaluateCEL<boolean>('true || false', {})).toBe(true);
@@ -79,20 +79,20 @@ describe('evaluateCEL', () => {
 		expect(evaluateCEL<boolean>('5 != 3', {})).toBe(true);
 	});
 
-	// Tests pour l'accès aux variables
+	// Tests for variable access
 	it('should evaluate expressions with variables', () => {
 		expect(evaluateCEL<number>('x + y', { x: 5, y: 3 })).toBe(8);
 		expect(evaluateCEL<boolean>('x > y', { x: 10, y: 5 })).toBe(true);
 		expect(evaluateCEL<string>('name', { name: 'Alice' })).toBe('Alice');
 	});
 
-	// Tests pour les fonctions CEL
+	// Tests for CEL functions
 	it('should evaluate CEL functions', () => {
 		expect(evaluateCEL<number>('size([1, 2, 3])', {})).toBe(3);
 		expect(evaluateCEL<number>('[1, 2, 3].size()', {})).toBe(3);
 	});
 
-	// Tests pour les macros CEL
+	// Tests for CEL macros
 	it('should evaluate CEL macros', () => {
 		const items = [1, 2, 3, 4, 5];
 		expect(evaluateCEL<boolean>('items.all(x, x > 0)', { items })).toBe(true);
@@ -114,7 +114,7 @@ describe('evaluateCEL', () => {
 		]);
 	});
 
-	// Tests pour les expressions imbriquées
+	// Tests for nested expressions
 	it('should evaluate nested expressions', () => {
 		const data = { user: { name: 'Alice', age: 30 } };
 		expect(evaluateCEL<boolean>('user.age > 25', data)).toBe(true);
@@ -122,14 +122,14 @@ describe('evaluateCEL', () => {
 		expect(evaluateCEL<boolean>('size(user.name) > 3', data)).toBe(true);
 	});
 
-	// Tests pour les expressions ternaires
+	// Tests for ternary expressions
 	it('should evaluate ternary expressions', () => {
 		expect(evaluateCEL<string>('true ? "yes" : "no"', {})).toBe('yes');
 		expect(evaluateCEL<string>('false ? "yes" : "no"', {})).toBe('no');
 		expect(evaluateCEL<number>('x > 0 ? x : 0', { x: -5 })).toBe(0);
 	});
 
-	// Tests pour les listes et les maps
+	// Tests for lists and maps
 	it('should evaluate list and map literals', () => {
 		expect(evaluateCEL<number[]>('[1, 2, 3]', {})).toEqual([1, 2, 3]);
 		expect(evaluateCEL<Record<string, number>>('{"a": 1, "b": 2}', {})).toEqual(
@@ -138,12 +138,12 @@ describe('evaluateCEL', () => {
 		expect(evaluateCEL<number>('[1, 2, 3][0]', {})).toBe(1);
 	});
 
-	// Tests pour les opérateurs unaires
+	// Tests for unary operators
 	it('should evaluate unary operators', () => {
 		expect(evaluateCEL<boolean>('!false', {})).toBe(true);
 	});
 
-	// Tests pour les expressions complexes
+	// Tests for complex expressions
 	it('should evaluate complex expressions', () => {
 		const data = {
 			users: [
@@ -163,14 +163,14 @@ describe('evaluateCEL', () => {
 		]);
 	});
 
-	// Tests pour les cas limites
+	// Tests for edge cases
 	it('should handle edge cases', () => {
-		// Expression avec une variable non définie dans les bindings
-		// Note: CEL devrait lancer une erreur si une variable n'est pas définie
+		// Expression with an undefined variable in bindings
+		// Note: CEL should throw an error if a variable is not defined
 		expect(() => evaluateCEL<number>('x + y', { x: 5 })).toThrow();
 
-		// Expression vide ou invalide
-		// Note: CEL devrait lancer une erreur pour les expressions invalides
+		// Empty or invalid expression
+		// Note: CEL should throw an error for invalid expressions
 		expect(() => evaluateCEL<number>('', {})).toThrow();
 	});
 });
@@ -277,9 +277,9 @@ describe('list functions', () => {
 	});
 
 	it('should not mutate the source list when calling sort()', () => {
-		const NOMBRES = [3, 1, 2];
-		evaluateCEL<number[]>('NOMBRES.sort()', { NOMBRES });
-		expect(NOMBRES).toEqual([3, 1, 2]);
+		const NUMBERS = [3, 1, 2];
+		evaluateCEL<number[]>('NUMBERS.sort()', { NUMBERS });
+		expect(NUMBERS).toEqual([3, 1, 2]);
 	});
 
 	it('should throw when sort() is called on non-comparable elements', () => {

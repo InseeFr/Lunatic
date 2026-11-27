@@ -1,13 +1,13 @@
 import { ASTNode, Environment } from '@marcbachmann/cel-js';
 import { registerDateLibrary, registerListsLibrary } from './helpers';
 
-/** init CEL environnement */
+/** Initialize CEL environment */
 const celEnv = new Environment({
 	unlistedVariablesAreDyn: true,
 	homogeneousAggregateLiterals: false,
 	enableOptionalTypes: true,
 });
-// first
+
 
 registerListsLibrary(celEnv);
 registerDateLibrary(celEnv);
@@ -21,18 +21,18 @@ export function evaluateCEL<T>(
 }
 
 /**
- * Convertit récursivement les bigint en number
- * (CEL retourne des bigint pour les entiers, ce qui pose problème avec JSON, React, etc.)
+ * Recursively converts bigint to number
+ * (CEL returns bigint for integers, which causes issues with JSON, React, etc.)
  */
 function normalizeCELValue(value: unknown): unknown {
 	if (typeof value === 'bigint') {
-		// Évite la perte de précision silencieuse
+		// Avoid silent precision loss
 		if (
 			value > BigInt(Number.MAX_SAFE_INTEGER) ||
 			value < BigInt(Number.MIN_SAFE_INTEGER)
 		) {
 			console.warn(
-				`[CEL] Perte de précision lors de la conversion de ${value} en number`
+				`[CEL] Precision loss when converting ${value} to number`
 			);
 		}
 		return Number(value);

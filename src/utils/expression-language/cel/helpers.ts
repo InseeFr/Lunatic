@@ -2,10 +2,10 @@ import { Environment } from '@marcbachmann/cel-js';
 
 // ---------- Helpers ----------
 
-/** Normalise les nombres pour comparer 1 == 1.0 == 1u (bigint vs number) */
+/** Normalize numbers to compare 1 == 1.0 == 1u (bigint vs number) */
 const norm = (v: unknown): unknown => (typeof v === 'bigint' ? Number(v) : v);
 
-/** Égalité CEL simplifiée (numérique hétérogène + listes/maps récursives) */
+/** Simplified CEL equality (heterogeneous numeric + recursive lists/maps) */
 function celEquals(a: unknown, b: unknown): boolean {
 	const x = norm(a);
 	const y = norm(b);
@@ -18,7 +18,7 @@ function celEquals(a: unknown, b: unknown): boolean {
 const containsCel = (list: unknown[], item: unknown) =>
 	list.some((e) => celEquals(e, item));
 
-// ---------- Fonctions ----------
+// ---------- Functions ----------
 
 const distinct = (list: unknown[]) => {
 	const out: unknown[] = [];
@@ -48,8 +48,8 @@ const flattenDepth = (list: unknown[], depth: number): unknown[] => {
 	}
 	return out;
 };
-// Spec cel-go : flatten() sans argument aplatit d'un seul niveau
-// (cf. [1,[2,[3,4]]].flatten() -> [1,2,[3,4]])
+// Spec cel-go: flatten() without argument flattens only one level
+// (e.g., [1,[2,[3,4]]].flatten() -> [1,2,[3,4]])
 const flatten = (list: unknown[]) => flattenDepth(list, 1);
 const flattenN = (list: unknown[], depth: bigint) =>
 	flattenDepth(list, Number(depth));
@@ -75,11 +75,11 @@ type CelNumber = number | bigint;
 const isCelNumber = (value: unknown): value is CelNumber =>
 	typeof value === 'number' || typeof value === 'bigint';
 
-/** Somme d'une liste de nombres (int/bigint, double/number). */
+/** Sum of a list of numbers (int/bigint, double/number). */
 const sumList = (list: unknown[]): number => {
 	if (list.length === 0) return 0;
 	const numbers = assertNumericList(list, 'sum');
-	// Sinon : somme en double (les bigint sont convertis)
+	// Otherwise: sum as double (bigint are converted)
 	return numbers.reduce<number>((acc, item) => acc + Number(item), 0);
 };
 
@@ -106,7 +106,7 @@ const maxList = (list: unknown[]): number | null => {
 	return Math.max(...numbers.map(Number));
 };
 
-// ---------- Enregistrement ----------
+// ---------- Registration ----------
 
 export function registerListsLibrary(env: Environment): Environment {
 	return (
