@@ -173,7 +173,7 @@ export class LunaticVariablesStore {
 					// not used in the questionnaire (those variables are executed out of
 					// Lunatic.), so there is no need to add them to the dictionary.
 					if (variable.isIgnoredByLunatic) break;
-					store.setCalculated(variable.name, variable.expression.value, {
+					store.setCalculated(variable.name, variable.expression, {
 						dependencies: variable.bindingDependencies,
 						iterationDepth: getIterationDepth(variable.name),
 						shapeFrom: variable.shapeFrom ?? '1',
