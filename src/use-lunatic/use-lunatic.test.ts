@@ -9,10 +9,13 @@ import sourceRoundabout from '../stories/roundabout/source.json';
 import sourcePaginatedLoop from '../stories/loop/source-paginated.json';
 import sourceCleaningLoop from '../stories/behaviour/cleaning/source-loop.json';
 import sourceCleaningResizing from '../stories/behaviour/resizing/source-resizing-cleaning.json';
-import type { PageTag } from './type';
+import type { LunaticSource, PageTag } from './type';
 import { useLunatic } from './use-lunatic';
 import { useCallback } from 'react';
 import { dataFromObject } from '../utils/object';
+import { useTrackChanges } from '../hooks/use-track-changes';
+import { getQuestionnaireData } from './commons/variables/get-questionnaire-data';
+import { LunaticVariablesStore } from './commons/variables/lunatic-variables-store';
 
 describe('use-lunatic()', () => {
 	const defaultParams = [sourceSimpsons, dataFromObject({}), {}] as const;
@@ -358,6 +361,344 @@ describe('use-lunatic()', () => {
 			expect(
 				result.current.getData(true).COLLECTED?.PRENOMS?.COLLECTED
 			).toEqual([null, null]);
+		});
+	});
+
+	describe('missing responses in a resizing loop', () => {
+		const source: LunaticSource = {
+			maxPage: '2',
+			variables: ['NB', 'NAME', 'AGE', 'AGE_MISSING'].map((name) => ({
+				name,
+				variableType: 'COLLECTED',
+			})),
+			resizing: {
+				NB: { size: 'cast(NB,integer)', variables: ['NAME', 'AGE'] },
+			},
+			missingBlock: { AGE: ['AGE_MISSING'], AGE_MISSING: ['AGE'] },
+			components: [
+				{
+					id: 'count',
+					componentType: 'InputNumber',
+					page: '1',
+					response: { name: 'NB' },
+				},
+				{
+					id: 'rows',
+					componentType: 'Loop',
+					page: '2',
+					maxPage: '1',
+					paginatedLoop: true,
+					iterations: { type: 'VTL', value: 'cast(NB,integer)' },
+					loopDependencies: ['NB'],
+					components: [
+						{
+							id: 'name',
+							componentType: 'Input',
+							page: '2.1',
+							response: { name: 'NAME' },
+						},
+						{
+							id: 'age',
+							componentType: 'InputNumber',
+							page: '2.1',
+							response: { name: 'AGE' },
+							missingResponse: { name: 'AGE_MISSING' },
+						},
+					],
+				},
+			],
+		};
+
+		it('keeps the existing missing response when adding an iteration', () => {
+			const onVariableChange = vi.fn();
+			const data = dataFromObject({
+				NB: 1,
+				NAME: ['Alice'],
+				AGE: [null],
+				AGE_MISSING: ['DK'],
+			});
+			const { result } = renderHook(() =>
+				useLunatic(source, data, { onVariableChange })
+			);
+
+			act(() => result.current.handleChanges([{ name: 'NB', value: 2 }]));
+			expect(result.current.getData(false).COLLECTED).toMatchObject({
+				NAME: { COLLECTED: ['Alice', null] },
+				AGE: { COLLECTED: [null, null] },
+				AGE_MISSING: { COLLECTED: ['DK', null] },
+			});
+			const changes = onVariableChange.mock.calls.map(([change]) => change);
+			expect(changes.filter(({ name }) => name === 'AGE_MISSING')).toEqual([
+				{ name: 'AGE_MISSING', value: ['DK', null], cause: 'resizing' },
+			]);
+		});
+
+		it.each([
+			{ shape: 'absent', marker: {}, expected: undefined },
+			{ shape: 'null', marker: { AGE_MISSING: null }, expected: null },
+			{
+				shape: 'an empty array',
+				marker: { AGE_MISSING: [] },
+				expected: [null, null],
+			},
+		])(
+			'resizes a loop with a marker initially $shape',
+			({ marker, expected }) => {
+				const data = dataFromObject({ NB: 1, AGE: [null], ...marker });
+				const { result } = renderHook(() => useLunatic(source, data));
+
+				act(() => result.current.handleChanges([{ name: 'NB', value: 2 }]));
+				const collected = result.current.getData(false).COLLECTED;
+				expect(collected?.AGE.COLLECTED).toEqual([null, null]);
+				expect(collected?.AGE_MISSING.COLLECTED).toStrictEqual(expected);
+			}
+		);
+
+		it('keeps the existing resize behavior of a non-paginated loop', () => {
+			const blockSource: LunaticSource = {
+				...source,
+				components: source.components.map((component) =>
+					component.componentType === 'Loop'
+						? {
+								...component,
+								paginatedLoop: false,
+								iterations: { type: 'VTL', value: 'cast(NB,integer)' },
+							}
+						: component
+				),
+			};
+			const data = dataFromObject({
+				NB: 1,
+				AGE: [null],
+				AGE_MISSING: ['DK'],
+			});
+			const { result } = renderHook(() => useLunatic(blockSource, data));
+
+			act(() => result.current.handleChanges([{ name: 'NB', value: 2 }]));
+			expect(result.current.getData(false).COLLECTED).toMatchObject({
+				AGE: { COLLECTED: [null, null] },
+				AGE_MISSING: { COLLECTED: null },
+			});
+		});
+
+		it('truncates the responses and markers before reopening and growing', () => {
+			const data = dataFromObject({
+				NB: 3,
+				NAME: ['Alice', 'Bob', 'Charlie'],
+				AGE: [null, 27, null],
+				AGE_MISSING: ['DK', null, 'RF'],
+			});
+			const { result, unmount } = renderHook(() => useLunatic(source, data));
+
+			act(() => result.current.handleChanges([{ name: 'NB', value: 2 }]));
+			const reduced = result.current.getData(false);
+			expect(reduced.COLLECTED).toMatchObject({
+				NAME: { COLLECTED: ['Alice', 'Bob'] },
+				AGE: { COLLECTED: [null, 27] },
+				AGE_MISSING: { COLLECTED: ['DK', null] },
+			});
+			unmount();
+
+			const reopenedData = JSON.parse(
+				JSON.stringify(reduced)
+			) as typeof reduced;
+			const { result: reopened } = renderHook(() =>
+				useLunatic(source, reopenedData)
+			);
+			act(() => reopened.current.handleChanges([{ name: 'NB', value: 3 }]));
+			expect(reopened.current.getData(false).COLLECTED).toMatchObject({
+				NAME: { COLLECTED: ['Alice', 'Bob', null] },
+				AGE: { COLLECTED: [null, 27, null] },
+				AGE_MISSING: { COLLECTED: ['DK', null, null] },
+			});
+		});
+
+		it.each([
+			{ size: 1, markers: ['DK'] },
+			{ size: 2, markers: ['DK', 'RF'] },
+		])(
+			'invalidates a cached missing-response calculation when resizing from $size to zero',
+			({ size, markers }) => {
+				const sourceWithCalculation: LunaticSource = {
+					...source,
+					variables: [
+						...source.variables,
+						{
+							name: 'MISSING_COPY',
+							variableType: 'CALCULATED',
+							expression: { type: 'VTL', value: 'AGE_MISSING' },
+							bindingDependencies: ['AGE_MISSING'],
+						},
+					],
+				};
+				const emptyRows = markers.map(() => null);
+				const store = LunaticVariablesStore.makeFromSource(
+					sourceWithCalculation,
+					dataFromObject({
+						NB: size,
+						NAME: ['Alice', 'Bob'].slice(0, size),
+						AGE: emptyRows,
+						AGE_MISSING: markers,
+					})
+				);
+				const onMarkerChange = vi.fn();
+				store.on('change', ({ detail }) => {
+					if (detail.name === 'AGE_MISSING') onMarkerChange(detail);
+				});
+				const { result } = renderHook(() =>
+					useTrackChanges(true, store, (names) =>
+						getQuestionnaireData(
+							store,
+							sourceWithCalculation.variables,
+							false,
+							names
+						)
+					)
+				);
+				expect(store.get('MISSING_COPY')).toEqual(markers);
+
+				store.enqueueSet('NB', 0);
+				store.commit();
+				const calculatedAfterCommit = store.get('MISSING_COPY');
+
+				expect(result.current.getChangedData(true).COLLECTED).toEqual({
+					NB: { COLLECTED: 0 },
+					NAME: { COLLECTED: [] },
+					AGE: { COLLECTED: [] },
+					AGE_MISSING: { COLLECTED: [] },
+				});
+				expect(onMarkerChange.mock.calls).toEqual([
+					[{ name: 'AGE_MISSING', value: [], cause: 'resizing' }],
+				]);
+				expect(calculatedAfterCommit).toEqual([]);
+
+				store.enqueueSet('NB', size);
+				store.commit();
+				expect(store.get('MISSING_COPY')).toEqual(emptyRows);
+				expect(result.current.getChangedData().COLLECTED).toEqual({
+					NB: { COLLECTED: size },
+					NAME: { COLLECTED: emptyRows },
+					AGE: { COLLECTED: emptyRows },
+					AGE_MISSING: { COLLECTED: emptyRows },
+				});
+			}
+		);
+
+		it('clears only the linked field at the edited iteration', () => {
+			const data = dataFromObject({
+				NB: 2,
+				AGE: [null, null],
+				AGE_MISSING: ['DK', 'RF'],
+			});
+			const { result } = renderHook(() => useLunatic(source, data));
+
+			act(() =>
+				result.current.handleChanges([
+					{ name: 'AGE', value: 27, iteration: [1] },
+				])
+			);
+			expect(result.current.getData(false).COLLECTED).toMatchObject({
+				AGE: { COLLECTED: [null, 27] },
+				AGE_MISSING: { COLLECTED: ['DK', null] },
+			});
+			act(() =>
+				result.current.handleChanges([
+					{ name: 'AGE_MISSING', value: 'RF', iteration: [1] },
+				])
+			);
+			expect(result.current.getData(false).COLLECTED).toMatchObject({
+				AGE: { COLLECTED: [null, null] },
+				AGE_MISSING: { COLLECTED: ['DK', 'RF'] },
+			});
+		});
+
+		it('tracks a shorter marker array even if the removed value was undefined', () => {
+			const data = dataFromObject({
+				NB: 3,
+				NAME: ['Alice', 'Bob', 'Charlie'],
+				AGE: [null, null, 35],
+				AGE_MISSING: ['DK', 'RF', null],
+			});
+			const { result } = renderHook(() =>
+				useLunatic(source, data, { trackChanges: true })
+			);
+
+			act(() =>
+				result.current.handleChanges([
+					{ name: 'AGE_MISSING', value: undefined, iteration: [2] },
+				])
+			);
+			expect(
+				result.current.getData(false).COLLECTED?.AGE_MISSING.COLLECTED
+			).toStrictEqual(['DK', 'RF', undefined]);
+			result.current.resetChangedData();
+
+			act(() => result.current.handleChanges([{ name: 'NB', value: 2 }]));
+			expect(result.current.getChangedData(true).COLLECTED).toMatchObject({
+				AGE: { COLLECTED: [null, null] },
+				AGE_MISSING: { COLLECTED: ['DK', 'RF'] },
+			});
+			expect(
+				result.current.getData(false).COLLECTED?.AGE_MISSING.COLLECTED
+			).toEqual(['DK', 'RF']);
+			expect(result.current.getChangedData().COLLECTED).toEqual({});
+		});
+
+		it('resizes a shared marker once without clearing its linked responses', () => {
+			const groupedSource = structuredClone(source);
+			const loop = groupedSource.components.find(
+				(component) => component.componentType === 'Loop'
+			)!;
+			loop.components.push({
+				id: 'choice',
+				componentType: 'CheckboxGroup',
+				page: '2.1',
+				missingResponse: { name: 'CHOICE_MISSING' },
+				responses: ['CHOICE_A', 'CHOICE_B'].map((name) => ({
+					id: name,
+					label: { type: 'VTL|MD', value: JSON.stringify(name) },
+					response: { name },
+				})),
+			});
+			for (const name of ['CHOICE_A', 'CHOICE_B', 'CHOICE_MISSING']) {
+				groupedSource.variables.push({ name, variableType: 'COLLECTED' });
+			}
+			groupedSource.resizing = {
+				NB: {
+					size: 'cast(NB,integer)',
+					variables: ['CHOICE_A', 'CHOICE_B', 'CHOICE_MISSING'],
+				},
+			};
+			groupedSource.missingBlock = {
+				CHOICE_A: ['CHOICE_MISSING'],
+				CHOICE_B: ['CHOICE_MISSING'],
+				CHOICE_MISSING: ['CHOICE_A', 'CHOICE_B'],
+			};
+			const onVariableChange = vi.fn();
+			const data = dataFromObject({
+				NB: 2,
+				CHOICE_A: [null, true],
+				CHOICE_B: [null, false],
+				CHOICE_MISSING: ['RF', null],
+			});
+			const { result } = renderHook(() =>
+				useLunatic(groupedSource, data, { onVariableChange })
+			);
+
+			act(() => result.current.handleChanges([{ name: 'NB', value: 3 }]));
+			expect(result.current.getData(false).COLLECTED).toMatchObject({
+				CHOICE_A: { COLLECTED: [null, true, null] },
+				CHOICE_B: { COLLECTED: [null, false, null] },
+				CHOICE_MISSING: { COLLECTED: ['RF', null, null] },
+			});
+			const changes = onVariableChange.mock.calls.map(([change]) => change);
+			expect(changes.filter(({ name }) => name === 'CHOICE_MISSING')).toEqual([
+				{
+					name: 'CHOICE_MISSING',
+					value: ['RF', null, null],
+					cause: 'resizing',
+				},
+			]);
 		});
 	});
 

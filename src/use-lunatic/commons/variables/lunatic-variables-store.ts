@@ -5,6 +5,7 @@ import { getInitialVariableValue } from '../../../utils/variables';
 import { resizingBehaviour } from './behaviours/resizing-behaviour';
 import { cleaningBehaviour } from './behaviours/cleaning-behaviour';
 import { missingBehaviour } from './behaviours/missing-behaviour';
+import { getMissingResizeLinks } from './behaviours/missing-resize-links';
 import {
 	findLongest,
 	setAtIndex,
@@ -31,6 +32,7 @@ import { IterationLevel } from './models';
 
 /** Interpret counter. Used for testing purpose. */
 let interpretCount = 0;
+const resizeLengthTracking = Symbol('resizeLengthTracking');
 
 export type EventArgs = {
 	change: {
@@ -76,6 +78,7 @@ export function getChangedKey(
 export class LunaticVariablesStore {
 	private readonly dictionary = new Map<string, LunaticVariable>();
 	private readonly eventTarget = new EventTarget();
+	private missingResizeLinks?: ReadonlyMap<string, ReadonlySet<string>>;
 	private readonly queue = {
 		default: new Map<string, () => void>(),
 		cleaning: new Map<string, () => void>(),
@@ -157,8 +160,10 @@ export class LunaticVariablesStore {
 		if (!disableCleaning) {
 			cleaningBehaviour(store, source.cleaning, sourceValues);
 		}
-		resizingBehaviour(store, source.resizing);
-		missingBehaviour(store, source.missingBlock);
+		const { markersByResponse, preservedLinks } = getMissingResizeLinks(source);
+		store.missingResizeLinks = preservedLinks;
+		resizingBehaviour(store, source.resizing, markersByResponse);
+		missingBehaviour(store, source.missingBlock, preservedLinks);
 		store.updatedAt.touch();
 		return store;
 	}
@@ -262,7 +267,16 @@ export class LunaticVariablesStore {
 			);
 		}
 		const variable = this.dictionary.get(name)!;
-		if (variable.setValue(value, args)) {
+		const trackResizeLength =
+			args.cause === 'resizing' &&
+			args.iteration === undefined &&
+			this.missingResizeLinks?.has(name);
+		if (
+			variable.setValue(
+				value,
+				trackResizeLength ? { ...args, [resizeLengthTracking]: true } : args
+			)
+		) {
 			this.eventTarget.dispatchEvent(
 				new CustomEvent('change', {
 					detail: {
@@ -571,7 +585,11 @@ export class LunaticVariable {
 	 */
 	setValue(
 		value: unknown,
-		opts: { iteration?: IterationLevel; ignoreIterationOnScalar?: boolean }
+		opts: {
+			iteration?: IterationLevel;
+			ignoreIterationOnScalar?: boolean;
+			[resizeLengthTracking]?: boolean;
+		}
 	): boolean {
 		const { iteration, ignoreIterationOnScalar } = opts;
 
@@ -593,7 +611,7 @@ export class LunaticVariable {
 		}
 		// Decompose arrays, to only update items that changed
 		if (Array.isArray(value) && !Array.isArray(iteration)) {
-			return this.setValueForArray(value);
+			return this.setValueForArray(value, opts[resizeLengthTracking]);
 		}
 
 		this.value = Array.isArray(iteration)
@@ -614,7 +632,10 @@ export class LunaticVariable {
 		this[key].set(undefined, performance.now());
 	}
 
-	private setValueForArray(value: unknown[]): boolean {
+	private setValueForArray(
+		value: unknown[],
+		trackResizeLength = false
+	): boolean {
 		const savedValue = this.getSavedValue();
 		const oldSize = Array.isArray(savedValue) ? savedValue.length : -1;
 		const newSize = value.length;
@@ -622,7 +643,11 @@ export class LunaticVariable {
 		// We received an empty array, update value directly
 		if (newSize === 0) {
 			this.value = [];
-			return oldSize !== newSize;
+			const sizeChanged = oldSize !== newSize;
+			if (trackResizeLength && sizeChanged) {
+				this.updateTimestamps(undefined, 'updatedAt');
+			}
+			return sizeChanged;
 		}
 
 		// Update every item of the array and look if we changed one item
@@ -633,6 +658,11 @@ export class LunaticVariable {
 		// New array is smaller, shorten the array
 		if (oldSize > newSize && Array.isArray(this.value)) {
 			this.value = this.value.slice(0, newSize);
+			// Removing empty slots can change the persisted array without changing any cell.
+			if (trackResizeLength && !oneValueChanged) {
+				this.updateTimestamps(undefined, 'updatedAt');
+				return true;
+			}
 		}
 		return oneValueChanged;
 	}

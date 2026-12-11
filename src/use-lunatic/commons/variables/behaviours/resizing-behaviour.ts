@@ -11,7 +11,8 @@ import { resizeArray } from '../../../../utils/array';
  */
 export function resizingBehaviour(
 	store: LunaticVariablesStore,
-	resizing: LunaticSource['resizing']
+	resizing: LunaticSource['resizing'],
+	markersByResponse?: ReadonlyMap<string, ReadonlySet<string>>
 ) {
 	if (!resizing) {
 		return;
@@ -40,12 +41,25 @@ export function resizingBehaviour(
 		}
 
 		const newSize = forceInt(store.run(resizingInfo.size));
-		for (const variableName of resizingInfo.variables) {
+		const declaredTargets = new Set(resizingInfo.variables);
+		const targets = new Set(declaredTargets);
+		for (const name of declaredTargets) {
+			for (const marker of markersByResponse?.get(name) ?? [])
+				targets.add(marker);
+		}
+		for (const variableName of targets) {
 			// Since data can change after the resize, we need to pass a callback that will use the last value of the variable for the resize
 			store.enqueueSet(
 				variableName,
 				() => {
 					const value = store.get(variableName);
+					// An implicit marker may still have its scalar empty default.
+					if (
+						!declaredTargets.has(variableName) &&
+						(!Array.isArray(value) || value.some(Array.isArray))
+					) {
+						return value;
+					}
 					if (!Array.isArray(value) || value.length !== newSize) {
 						return resizeArrayVariable(value, newSize, null);
 					}
