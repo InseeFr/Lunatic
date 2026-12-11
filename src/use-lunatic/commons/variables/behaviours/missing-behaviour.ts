@@ -7,7 +7,8 @@ import type { LunaticSource } from '../../../type';
  */
 export function missingBehaviour(
 	store: LunaticVariablesStore,
-	missing: LunaticSource['missingBlock']
+	missing: LunaticSource['missingBlock'],
+	preservedResizeLinks?: ReadonlyMap<string, ReadonlySet<string>>
 ) {
 	if (!missing) {
 		return;
@@ -29,7 +30,12 @@ export function missingBehaviour(
 			return;
 		}
 
+		const preservedLinks =
+			e.detail.cause === 'resizing' && e.detail.iteration === undefined
+				? preservedResizeLinks?.get(e.detail.name)
+				: undefined;
 		for (const variableName of linkedVariables) {
+			if (preservedLinks?.has(variableName)) continue;
 			store.set(variableName, null, { iteration: e.detail.iteration });
 		}
 	});
